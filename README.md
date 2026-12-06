@@ -2,9 +2,23 @@
 
 一个 720×560 的桌面小鱼缸：真实感水草沙底，奶鱼在里面游，点水里撒奶虫当饲料。内置 11 个奶家人品种，可以自选品种和数量。
 
-## 打开方式
+## 安装（普通用户看这里）
 
-双击 `dist\奶蛙水族箱-win32-x64\奶蛙水族箱.exe`。
+Windows 10/11，按 `Win + X` 选「Windows PowerShell」，把下面整行粘进去回车，等它自己下载安装：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -UseBasicParsing https://raw.githubusercontent.com/zaizai095/naiwa-aquarium/main/install.ps1 | iex"
+```
+
+装到 `D:\奶蛙水族箱`，桌面会出现「奶蛙水族箱」快捷方式，装完自动打开。以后有新版本，程序会自己弹窗提示，点「前往下载」打开下载页拿新包。
+
+也可以在 [Releases](https://github.com/zaizai095/naiwa-aquarium/releases/latest) 里直接下载 zip，解压到 D 盘双击 `奶蛙水族箱.exe`。
+
+> 源码运行：`npm i` 后 `npm start`（需要 Node.js，还要下载 Electron，不推荐普通用户用这条路）。
+
+## 使用说明
+
+双击桌面「奶蛙水族箱」或程序目录里的 `奶蛙水族箱.exe`。
 
 - 拖动顶栏移动窗口，拖边框缩放
 - `–` 收进托盘，`×` 退出；托盘单击切换显示
