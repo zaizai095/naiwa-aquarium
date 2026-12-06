@@ -2,55 +2,51 @@
   [string]$Dir = "D:\NaiWaTank",
   [string]$ShortcutName = "奶蛙水族箱",
   [string]$Repo = "zaizai095/naiwa-aquarium",
-  [string]$Base = "http://202.189.50.254"
+  [string]$Base = "http://202.189.50.254",
+  [ValidateSet("auto", "github", "server")]
+  [string]$Source = "auto"
 )
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Say($msg) { Write-Host $msg }
 
 Say ""
-Say "  奶蛙水族箱 · 一键安装（GitHub 版）"
+Say "  奶蛙水族箱 · 一键安装"
 Say "  ----------------------------------------"
-
-# 1. 找安装包：先 GitHub Releases，失败再回退到官方服务器
-$zipUrl = $null
-$ver = ""
-$sizeMB = 0
 Say "  正在查询最新版本…"
-try {
-  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "naiwa-installer" } -TimeoutSec 25
-  $asset = $rel.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
-  if ($asset) {
-    $zipUrl = $asset.browser_download_url
-    $ver = $rel.tag_name -replace "^v", ""
-    $sizeMB = [math]::Round($asset.size / 1MB, 1)
-  }
-} catch { }
 
-if (-not $zipUrl) {
+# 1. 取版本信息：GitHub Releases 优先，取不到就用官方服务器
+$cands = @()
+
+if ($Source -ne "server") {
   try {
-    $info = Invoke-RestMethod -Uri "$Base/api/download-info" -TimeoutSec 20 -UseBasicParsing
-    if ($info.pkg) {
-      $zipUrl = "$Base" + $info.pkg
-      $ver = $info.version
-      $sizeMB = [math]::Round($info.size / 1MB, 1)
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "naiwa-installer" } -TimeoutSec 20
+    $asset = $rel.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+    if ($asset) {
+      $cands += @{ Url = $asset.browser_download_url; Ver = ($rel.tag_name -replace "^v", ""); SizeMB = [math]::Round($asset.size / 1MB, 1); From = "GitHub" }
     }
-  } catch {
-    Say ("  [x] 下载地址获取失败：" + $_.Exception.Message)
-    Say "      请检查网络后重试。"
-    exit 1
-  }
+  } catch { }
 }
 
-if (-not $zipUrl) {
-  Say "  [x] 没有找到可用的安装包（GitHub Releases 和官方服务器都没取到）"
+if ($Source -ne "github") {
+  try {
+    $info = Invoke-RestMethod -Uri "$Base/api/download-info" -TimeoutSec 15 -UseBasicParsing
+    if ($info.pkg) {
+      $cands += @{ Url = "$Base" + $info.pkg; Ver = $info.version; SizeMB = [math]::Round($info.size / 1MB, 1); From = "官方服务器" }
+    }
+  } catch { }
+}
+
+if ($cands.Count -eq 0) {
+  Say "  [x] 获取下载地址失败，请检查网络后重试。"
   exit 1
 }
 
-Say "  最新版本：v$ver（$sizeMB MB）"
-Say "  下载地址：$zipUrl"
+$pick = $cands[0]
+Say ("  最新版本：v{0}（{1} MB，来源 {2}）" -f $pick.Ver, $pick.SizeMB, $pick.From)
 
 # 2. 关掉正在运行的旧版本，避免文件占用
 $running = Get-Process -Name "奶蛙水族箱" -ErrorAction SilentlyContinue
@@ -64,17 +60,52 @@ if ($running) {
   Start-Sleep -Milliseconds 500
 }
 
-# 3. 下载
+# 3. 下载（卡住 20 秒不动就换下一个源）
 $zip = Join-Path $env:TEMP ("naiwa-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".zip")
-Say "  正在下载…（$sizeMB MB，稍等一会儿）"
-$sw = [System.Diagnostics.Stopwatch]::StartNew()
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$wc = New-Object System.Net.WebClient
-$wc.Headers.Add("User-Agent", "naiwa-installer")
-$wc.DownloadFile($zipUrl, $zip)
-$sw.Stop()
-$gotMB = [math]::Round((Get-Item $zip).Length / 1MB, 1)
-Say ("  下载完成：{0} MB，用时 {1} 秒" -f $gotMB, [math]::Round($sw.Elapsed.TotalSeconds, 0))
+
+function Download-File($url, $out) {
+  $wc = New-Object System.Net.WebClient
+  $wc.Headers.Add("User-Agent", "naiwa-installer")
+  $task = $wc.DownloadFileTaskAsync([Uri]$url, $out)
+  $last = -1
+  $lastChange = Get-Date
+  while (-not $task.IsCompleted) {
+    Start-Sleep -Milliseconds 500
+    $cur = 0
+    if (Test-Path $out) { try { $cur = (Get-Item $out).Length } catch {} }
+    if ($cur -ne $last) { $last = $cur; $lastChange = Get-Date }
+    elseif (((Get-Date) - $lastChange).TotalSeconds -gt 20) {
+      try { $wc.CancelAsync() } catch {}
+      Start-Sleep -Milliseconds 600
+      throw "下载卡住了"
+    }
+  }
+  if ($task.IsFaulted) { throw $task.Exception.InnerException.Message }
+  if (-not (Test-Path $out) -or (Get-Item $out).Length -lt 1MB) { throw "文件不完整" }
+}
+
+$ok = $false
+foreach ($c in $cands) {
+  try {
+    Say ("  正在从 {0} 下载…（{1} MB，请稍等）" -f $c.From, $c.SizeMB)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    Download-File $c.Url $zip
+    $sw.Stop()
+    $gotMB = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+    Say ("  下载完成：{0} MB，用时 {1} 秒" -f $gotMB, [math]::Round($sw.Elapsed.TotalSeconds, 0))
+    $pick = $c
+    $ok = $true
+    break
+  } catch {
+    Say ("  [!] 这个源没成功（{0}），换下一个…" -f $_.Exception.Message)
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+  }
+}
+
+if (-not $ok) {
+  Say "  [x] 所有下载源都失败了，请稍后再试或联系作者。"
+  exit 1
+}
 
 # 4. 解压到目标目录
 if (-not (Test-Path $Dir)) { New-Item -ItemType Directory -Path $Dir -Force | Out-Null }
