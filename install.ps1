@@ -1,5 +1,5 @@
-param(
-  [string]$Dir = "D:\奶蛙水族箱",
+﻿param(
+  [string]$Dir = "D:\NaiWaTank",
   [string]$ShortcutName = "奶蛙水族箱",
   [string]$Repo = "zaizai095/naiwa-aquarium",
   [string]$Base = "http://202.189.50.254"
