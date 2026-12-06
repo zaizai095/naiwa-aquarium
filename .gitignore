@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.zip
+*.log
+debug.log
+update-base.txt
+update-base.txt.*
+.env
+# 本地测试截图，不入库
+shot-*
+fish-tank*.png
+desktop-shot*.png
+preview*.png
+preview-eval.js
+real-*.png
+orient*
+user*.png
